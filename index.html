@@ -352,6 +352,9 @@ function refreshReplies(c){
       btn.addEventListener('click',function(e){
         e.stopPropagation();
         cc.replies.splice(idx,1);
+        if(db&&fbUpdateDoc){
+          fbUpdateDoc(fbDoc(db,'comments',cc.id),{replies:cc.replies});
+        }
         refreshReplies(cc);
       });
     })(c,ri);
@@ -372,18 +375,27 @@ document.getElementById('btnrep').addEventListener('click',function(e){
   var author=document.getElementById('rname').value.trim();if(!author)return;
   var c=null;for(var i=0;i<comments.length;i++){if(comments[i].id===cid){c=comments[i];break;}}
   if(!c)return;
-  c.replies.push({author:author,text:txt,date:nowStr()});
+  var reply={author:author,text:txt,date:nowStr()};
   lastReplyAuthor=author;
   document.getElementById('rinput').value='';
-  refreshReplies(c);
+  if(db&&fbUpdateDoc){
+    fbUpdateDoc(fbDoc(db,'comments',cid),{replies:fbArrayUnion(reply)});
+  } else {
+    c.replies.push(reply);
+    refreshReplies(c);
+  }
 });
 
 document.getElementById('btndel').addEventListener('click',function(e){
   e.stopPropagation();
   var cid=bubble.getAttribute('data-cid');if(!cid)return;
-  comments=comments.filter(function(x){return x.id!==cid;});
+  if(db&&fbDeleteDoc){
+    fbDeleteDoc(fbDoc(db,'comments',cid));
+  } else {
+    comments=comments.filter(function(x){return x.id!==cid;});
+    renderPins();
+  }
   closeBubble();
-  renderPins();
 });
 
 // right-click new comment
@@ -402,9 +414,13 @@ document.getElementById('nok').addEventListener('click',function(){
   if(!author||!text)return;
   nmodal.classList.remove('show');
   var color=PINC[pci%PINC.length];pci++;
-  authorColor(author); // register color
-  comments.push({id:'c'+(++cidCtr),author:author,text:text,color:color,dx:pendPos.dx,dy:pendPos.dy,date:nowStr(),replies:[]});
-  renderPins();
+  authorColor(author);
+  if(commentsCol&&fbAddDoc){
+    fbAddDoc(commentsCol,{author:author,text:text,color:color,dx:pendPos.dx,dy:pendPos.dy,date:nowStr(),replies:[],createdAt:fbServerTimestamp()});
+  } else {
+    comments.push({id:'c'+(++cidCtr),author:author,text:text,color:color,dx:pendPos.dx,dy:pendPos.dy,date:nowStr(),replies:[]});
+    renderPins();
+  }
 });
 document.getElementById('nname').addEventListener('keydown',function(e){if(e.key==='Enter')document.getElementById('ntext').focus();});
 document.getElementById('ntext').addEventListener('keydown',function(e){if(e.key==='Enter'&&e.ctrlKey)document.getElementById('nok').click();});
@@ -451,6 +467,35 @@ document.getElementById('btnCmode').onclick=function(){setCmode(!cmode);};
 document.getElementById('pclose').onclick=function(){document.getElementById('panel').classList.remove('open');closeForm();setCmode(false);};
 
 rebuild();fitScreen();
+
+// ── FIREBASE ──────────────────────────────────────────────────────
+var db=null, commentsCol=null;
+function initFirebase(){
+  try{
+    var s=document.createElement('script');
+    s.type='module';
+    s.textContent=[
+      'import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";',
+      'import{getFirestore,collection,addDoc,onSnapshot,deleteDoc,doc,updateDoc,arrayUnion,serverTimestamp}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";',
+      'var app=initializeApp({apiKey:"AIzaSyBJ23OM4rRqYp1DUn9tuKbCIquIFoa9pjw",authDomain:"fluxo-liqi.firebaseapp.com",projectId:"fluxo-liqi",storageBucket:"fluxo-liqi.firebasestorage.app",messagingSenderId:"1013436822250",appId:"1:1013436822250:web:d1b6ebdba1c3cf1792dd93"});',
+      'var db=getFirestore(app);',
+      'var col=collection(db,"comments");',
+      'window.__fbReady({db,col,addDoc,onSnapshot,deleteDoc,doc,updateDoc,arrayUnion,serverTimestamp});'
+    ].join('');
+    document.head.appendChild(s);
+  }catch(e){console.warn('Firebase init failed',e);}
+}
+var fbAddDoc,fbDeleteDoc,fbDoc,fbUpdateDoc,fbArrayUnion,fbServerTimestamp;
+window.__fbReady=function(o){
+  db=o.db; commentsCol=o.col;
+  fbAddDoc=o.addDoc; fbDeleteDoc=o.deleteDoc; fbDoc=o.doc;
+  fbUpdateDoc=o.updateDoc; fbArrayUnion=o.arrayUnion; fbServerTimestamp=o.serverTimestamp;
+  o.onSnapshot(commentsCol,function(snap){
+    comments=snap.docs.map(function(d){var data=d.data();return Object.assign({id:d.id},data);});
+    renderPins();
+  },function(err){console.warn('snapshot error',err);});
+};
+initFirebase();
 })();
 </script>
 </body>
